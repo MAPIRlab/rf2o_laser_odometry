@@ -97,10 +97,17 @@ void CLaserOdometry2DNode::LaserCallBack(const sensor_msgs::msg::LaserScan::Shar
     }
     else
     {
-      // Initialize module on first scan (from laser params)
-      setLaserPoseFromTf();
-      rf2o_ref.init(last_scan, initial_robot_pose.pose.pose);
-      rf2o_ref.first_laser_scan = false;
+      // Initialize module on the first scan for which the laser->base TF is
+      // actually available, retrying on subsequent scans otherwise. At node
+      // startup the TF buffer is still empty and the first scan usually
+      // arrives before it fills; previously the failed lookup was ignored,
+      // the module initialized with an uninitialized laser pose, and never
+      // retried -- leaving the node running but silently producing nothing.
+      if (setLaserPoseFromTf())
+      {
+        rf2o_ref.init(last_scan, initial_robot_pose.pose.pose);
+        rf2o_ref.first_laser_scan = false;
+      }
     }
   }
 }
