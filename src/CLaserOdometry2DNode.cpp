@@ -208,7 +208,20 @@ void CLaserOdometry2DNode::publish()
   tf2::Quaternion tf_quaternion;
   tf_quaternion.setRPY(0.0, 0.0, rf2o::getYaw(rf2o_ref.robot_pose_.rotation()));
   geometry_msgs::msg::Quaternion quaternion = tf2::toMsg(tf_quaternion);
-  
+
+  rf2o::IncrementCov cov = rf2o_ref.getIncrementCovariance();
+  std::array<double, 36> full_cov;
+  full_cov.fill(0.0);
+  full_cov[0] = cov(0,0);
+  full_cov[1] = cov(0,1);
+  full_cov[5] = cov(0,2);
+  full_cov[6] = cov(1,0);
+  full_cov[7] = cov(1,1);
+  full_cov[11] = cov(1,2);
+  full_cov[30] = cov(2,0);
+  full_cov[31] = cov(2,1);
+  full_cov[35] = cov(2,2);
+
   // compose odom msg
   nav_msgs::msg::Odometry odom;
   odom.header.stamp = rf2o_ref.last_odom_time;    // the time of the last scan used!
@@ -223,6 +236,8 @@ void CLaserOdometry2DNode::publish()
   odom.twist.twist.linear.x = rf2o_ref.lin_speed;    //linear speed
   odom.twist.twist.linear.y = 0.0;
   odom.twist.twist.angular.z = rf2o_ref.ang_speed;   //angular speed
+  odom.twist.covariance = full_cov;
+
   //publish the message
   odom_pub->publish(odom);
 
