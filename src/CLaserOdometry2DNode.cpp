@@ -35,6 +35,8 @@ CLaserOdometry2DNode::CLaserOdometry2DNode(): Node("CLaserOdometry2DNode")
   this->get_parameter("odom_frame_id", odom_frame_id);
   this->declare_parameter<bool>("publish_tf", true);
   this->get_parameter("publish_tf", publish_tf);
+  this->declare_parameter<bool>("invert_odom_tf", false);
+  this->get_parameter("invert_odom_tf", invert_odom_tf);
   this->declare_parameter<std::string>("init_pose_from_topic", "/base_pose_ground_truth");
   this->get_parameter("init_pose_from_topic", init_pose_from_topic);
   this->declare_parameter<double>("freq", 10.0);
@@ -97,8 +99,13 @@ void CLaserOdometry2DNode::LaserCallBack(const sensor_msgs::msg::LaserScan::Shar
     }
     else
     {
-      // Initialize module on first scan (from laser params)
-      setLaserPoseFromTf();
+      // Initialize module on first scan (from laser params).
+      // Without the laser pose rf2o would estimate the motion of the laser instead of the base,
+      // so keep waiting (retry on the next scan) instead of initializing with an identity pose.
+      if (!setLaserPoseFromTf())
+      {
+        return;
+      }
       rf2o_ref.init(last_scan, initial_robot_pose.pose.pose);
       rf2o_ref.first_laser_scan = false;
     }
@@ -111,19 +118,19 @@ void CLaserOdometry2DNode::LaserCallBack(const sensor_msgs::msg::LaserScan::Shar
    * This allow estimation of the odometry with respect to the robot base reference system.
    */
 bool CLaserOdometry2DNode::setLaserPoseFromTf()
-{  
-  bool retrieved = false;  
+{
   geometry_msgs::msg::TransformStamped tf_laser;
 
   try
   {
     tf_laser = buffer_->lookupTransform(base_frame_id, last_scan.header.frame_id, tf2::TimePointZero);
-    retrieved = true;
   }
   catch (tf2::TransformException &ex)
   {
-    RCLCPP_ERROR(get_logger(), "%s",ex.what());
-    retrieved = false;
+    // Keep the laser pose unset: a default (identity) pose would silently corrupt the odometry
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Waiting for transform %s -> %s: %s",
+                         base_frame_id.c_str(), last_scan.header.frame_id.c_str(), ex.what());
+    return false;
   }
 
   // Keep this transform as Eigen Matrix3d
@@ -143,10 +150,12 @@ bool CLaserOdometry2DNode::setLaserPoseFromTf()
   laser_tf.translation()(1) = t[1];
   laser_tf.translation()(2) = t[2];
 
-  // Sets this transform in rf2o 
+  // Sets this transform in rf2o
   rf2o_ref.setLaserPose(laser_tf);
+  RCLCPP_INFO(get_logger(), "Laser pose on the robot (%s -> %s): x %.3f y %.3f z %.3f", base_frame_id.c_str(),
+              last_scan.header.frame_id.c_str(), t[0], t[1], t[2]);
 
-  return retrieved;
+  return true;
 }
 
 
@@ -229,15 +238,31 @@ void CLaserOdometry2DNode::publish()
   // 2. publish over tf? (one one node should publish this transform!)
   if (publish_tf)
   {
-    RCLCPP_DEBUG(get_logger(), "Publishing TF: [base_link] to [odom]");
     geometry_msgs::msg::TransformStamped odom_trans;
     odom_trans.header.stamp = rf2o_ref.last_odom_time;    // the time of the last scan used!
-    odom_trans.header.frame_id = odom_frame_id;
-    odom_trans.child_frame_id = base_frame_id;
-    odom_trans.transform.translation.x = rf2o_ref.robot_pose_.translation()(0);
-    odom_trans.transform.translation.y = rf2o_ref.robot_pose_.translation()(1);
-    odom_trans.transform.translation.z = 0.0;
-    odom_trans.transform.rotation = quaternion;
+
+    // The odom->base transform as estimated by rf2o
+    tf2::Transform odom_to_base(tf_quaternion,
+                                tf2::Vector3(rf2o_ref.robot_pose_.translation()(0),
+                                             rf2o_ref.robot_pose_.translation()(1),
+                                             0.0));
+
+    if (invert_odom_tf)
+    {
+      // Publish the inverted transform, so another node can own the odom->base link
+      RCLCPP_DEBUG(get_logger(), "Publishing TF: [%s] to [%s]", base_frame_id.c_str(), odom_frame_id.c_str());
+      odom_trans.header.frame_id = base_frame_id;
+      odom_trans.child_frame_id = odom_frame_id;
+      odom_trans.transform = tf2::toMsg(odom_to_base.inverse());
+    }
+    else
+    {
+      RCLCPP_DEBUG(get_logger(), "Publishing TF: [%s] to [%s]", odom_frame_id.c_str(), base_frame_id.c_str());
+      odom_trans.header.frame_id = odom_frame_id;
+      odom_trans.child_frame_id = base_frame_id;
+      odom_trans.transform = tf2::toMsg(odom_to_base);
+    }
+
     //send the transform
     odom_broadcaster->sendTransform(odom_trans);
   }
