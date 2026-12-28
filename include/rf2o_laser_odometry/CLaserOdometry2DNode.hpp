@@ -24,6 +24,7 @@ public:
   CLaserOdometry2D    rf2o_ref;
   bool                publish_tf, new_scan_available;
   double              freq;
+  bool                normalize_full_circle;
   std::string         laser_scan_topic;
   std::string         odom_topic;
   std::string         base_frame_id;
