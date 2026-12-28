@@ -17,6 +17,8 @@
 
 #include "rf2o_laser_odometry/CLaserOdometry2DNode.hpp"
 
+#include "rf2o_laser_odometry/scan_grid.hpp"
+
 using namespace rf2o;
 
 CLaserOdometry2DNode::CLaserOdometry2DNode(): Node("CLaserOdometry2DNode")
@@ -39,6 +41,8 @@ CLaserOdometry2DNode::CLaserOdometry2DNode(): Node("CLaserOdometry2DNode")
   this->get_parameter("init_pose_from_topic", init_pose_from_topic);
   this->declare_parameter<double>("freq", 10.0);
   this->get_parameter("freq", freq);
+
+  normalize_full_circle = declare_parameter<bool>("normalize_full_circle", false);
 
   // Init Publishers and Subscribers
   //---------------------------------
@@ -84,14 +88,30 @@ void CLaserOdometry2DNode::LaserCallBack(const sensor_msgs::msg::LaserScan::Shar
   if (GT_pose_initialized)
   {
     // Keep in memory the last received laser_scan
-    last_scan = *new_scan;
+    auto scan = *new_scan;
+    if (normalize_full_circle)
+    {
+      if (!normalizeFullCircle(scan.ranges, scan.angle_min, scan.angle_max,
+                               scan.angle_increment, scan.range_min, scan.range_max))
+      {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 3000, "Invalid full-circle scan");
+        return;
+      }
+      scan.intensities.clear();
+    }
+    // The estimator maps exactly width floats once its pyramid is initialized.
+    if (scan.ranges.empty() ||
+        (!rf2o_ref.first_laser_scan && scan.ranges.size() != rf2o_ref.width))
+    {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 3000, "Unexpected scan width");
+      return;
+    }
+    last_scan = std::move(scan);
     rf2o_ref.current_scan_time = last_scan.header.stamp;
     
     if (rf2o_ref.first_laser_scan == false)
     {
-      // copy laser range data to rf2o internal variable
-      for (unsigned int i = 0; i < rf2o_ref.width; i++)
-        rf2o_ref.range_wf(i) = new_scan->ranges[i];
+      // odometryCalculation maps the accepted ranges from last_scan.
       // inform of new scan available
       new_scan_available = true;
     }

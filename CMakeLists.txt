@@ -71,5 +71,10 @@ install(
   DIRECTORY launch  
   DESTINATION share/${PROJECT_NAME})
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_scan_grid test/test_scan_grid.cpp)
+endif()
+
 ament_package()
 
