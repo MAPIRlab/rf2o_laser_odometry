@@ -83,6 +83,17 @@ void CLaserOdometry2DNode::LaserCallBack(const sensor_msgs::msg::LaserScan::Shar
 {
   if (GT_pose_initialized)
   {
+    // spin_some() may deliver several scans before process(). Compare against
+    // the newest accepted scan, including a scan still waiting to be processed.
+    if (new_scan->header.stamp.sec < 0 ||
+        (!rf2o_ref.first_laser_scan &&
+         rclcpp::Time(new_scan->header.stamp) <= rf2o_ref.current_scan_time))
+    {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 3000,
+                           "Ignoring a non-increasing laser scan timestamp");
+      return;
+    }
+
     // Keep in memory the last received laser_scan
     last_scan = *new_scan;
     rf2o_ref.current_scan_time = last_scan.header.stamp;
