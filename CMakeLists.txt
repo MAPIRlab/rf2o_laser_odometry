@@ -44,25 +44,25 @@ include_directories(
 )
 
 set(DEPENDENCIES
-  "rclcpp"           
-  "std_msgs"         
-  "geometry_msgs" 
-  "tf2_geometry_msgs"
-  "tf2"
-  "tf2_ros"
-  "sensor_msgs"
-  "nav_msgs"
-  "eigen3_cmake_module"
+  rclcpp::rclcpp
+  ${std_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+  tf2::tf2
+  tf2_ros::tf2_ros
+  tf2_geometry_msgs::tf2_geometry_msgs
+  Eigen3::Eigen
 )
 
 ##target_include_directories(${PROJECT_NAME} PUBLIC ${Eigen3_INCLUDE_DIRS})
-ament_target_dependencies(${EXECUTABLE_NAME} ${DEPENDENCIES})
+target_link_libraries(${EXECUTABLE_NAME} ${DEPENDENCIES})
 
 ## Declare a cpp library
 add_library(${PROJECT_NAME} src/CLaserOdometry2D.cpp)
 
 ## Declare a cpp executable
-ament_target_dependencies(${PROJECT_NAME} ${DEPENDENCIES})
+target_link_libraries(${PROJECT_NAME} ${DEPENDENCIES})
 
 install(TARGETS ${EXECUTABLE_NAME}
   DESTINATION lib/${PROJECT_NAME})
